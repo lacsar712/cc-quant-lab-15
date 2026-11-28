@@ -1,0 +1,12 @@
+{
+  "label": "quant-15",
+  "port": 8815,
+  "login_url": "http://127.0.0.1:8815/login",
+  "http_status": 200,
+  "checks": [
+    "含登录相关文案",
+    "含密码表单线索"
+  ],
+  "passed": true,
+  "checked_at": "2026-11-28T21:22:03+08:00"
+}
