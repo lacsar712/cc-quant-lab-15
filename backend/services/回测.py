@@ -88,6 +88,14 @@ def run_backtest_batch(conn, strategy_id: int, symbol_id: int, capital: float | 
 
 
 def batch_equity_curve(conn, batch_id: int) -> list[dict]:
+    # 现行（活）轨只读作废后真值集：作废批活轨恒空，其真值在归档轨（见 services.作废）。
+    state = conn.execute(
+        "SELECT 状态 FROM 回测批次 WHERE id=?", (batch_id,)
+    ).fetchone()
+    if state is None:
+        return []
+    if state["状态"] == "作废":
+        return []
     cur = conn.execute(
         """SELECT 序号, 时间, 净值, 持仓市值 FROM 权益点
            WHERE 回测批次_id=? ORDER BY 序号""",

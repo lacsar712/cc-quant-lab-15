@@ -20,6 +20,7 @@ class Config:
     MAX_POSITION_LOTS = 50
     MAX_DAILY_LOSS = 50000.0
     DEFAULT_CAPITAL = 1_000_000.0
+    BUSY_TIMEOUT_MS = 10000
 
     @staticmethod
     def database() -> str:

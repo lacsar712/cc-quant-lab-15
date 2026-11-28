@@ -75,6 +75,61 @@ CREATE TABLE IF NOT EXISTS 权益点 (
     时间 TEXT NOT NULL,
     净值 REAL NOT NULL,
     持仓市值 REAL NOT NULL DEFAULT 0,
+    指纹 TEXT,
+    票号 TEXT,
+    FOREIGN KEY (回测批次_id) REFERENCES 回测批次(id)
+);
+
+-- 归档轨（作废前真值）：只存作废批的真值权益点，与活轨字段独立、禁止互借。
+CREATE TABLE IF NOT EXISTS 权益点归档 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    回测批次_id INTEGER NOT NULL,
+    序号 INTEGER NOT NULL,
+    时间 TEXT NOT NULL,
+    净值 REAL NOT NULL,
+    持仓市值 REAL NOT NULL DEFAULT 0,
+    作废票号 TEXT NOT NULL,
+    沉档时刻 TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (回测批次_id) REFERENCES 回测批次(id)
+);
+
+-- 隔离轨（虚点/加点影）：作废时从活轨清出的非真值加点，沉此轨不进真值归档。
+CREATE TABLE IF NOT EXISTS 虚点隔离 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    回测批次_id INTEGER NOT NULL,
+    序号 INTEGER NOT NULL,
+    时间 TEXT NOT NULL,
+    净值 REAL NOT NULL,
+    持仓市值 REAL NOT NULL DEFAULT 0,
+    指纹 TEXT,
+    票号 TEXT,
+    隔离票号 TEXT NOT NULL,
+    隔离时刻 TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (回测批次_id) REFERENCES 回测批次(id)
+);
+
+-- 作废账册：每批唯一一条，守作废旁路，互证据此读真作废集。
+CREATE TABLE IF NOT EXISTS 作废账册 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    回测批次_id INTEGER NOT NULL UNIQUE,
+    批次号 TEXT NOT NULL,
+    作废票号 TEXT NOT NULL UNIQUE,
+    作废原因 TEXT NOT NULL DEFAULT '',
+    真值点数 INTEGER NOT NULL,
+    隔离虚点数 INTEGER NOT NULL DEFAULT 0,
+    作废真值终值 REAL NOT NULL,
+    作废时刻 TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 权益写指纹：加点幂等与拒回刷，同一指纹只准落一次。
+CREATE TABLE IF NOT EXISTS 权益写指纹 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    回测批次_id INTEGER NOT NULL,
+    指纹 TEXT NOT NULL,
+    票号 TEXT NOT NULL,
+    落点 INTEGER NOT NULL DEFAULT 0,
+    写入时刻 TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (回测批次_id, 指纹),
     FOREIGN KEY (回测批次_id) REFERENCES 回测批次(id)
 );
 
@@ -136,9 +191,10 @@ CREATE TABLE IF NOT EXISTS 规则键值 (
 def connect(db_path: str | None = None) -> sqlite3.Connection:
     path = db_path or Config.database()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=Config.BUSY_TIMEOUT_MS / 1000.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(f"PRAGMA busy_timeout = {int(Config.BUSY_TIMEOUT_MS)}")
     return conn
 
 
@@ -155,9 +211,19 @@ def get_db(db_path: str | None = None):
         conn.close()
 
 
+def _ensure_columns(conn) -> None:
+    """幂等轻量迁移：为旧运行库的 权益点 补作废旁路所需列（新库由 SCHEMA_SQL 直接建好）。"""
+    existing = {r["name"] for r in conn.execute("PRAGMA table_info(权益点)").fetchall()}
+    if existing and "指纹" not in existing:
+        conn.execute("ALTER TABLE 权益点 ADD COLUMN 指纹 TEXT")
+    if existing and "票号" not in existing:
+        conn.execute("ALTER TABLE 权益点 ADD COLUMN 票号 TEXT")
+
+
 def init_db(db_path: str | None = None) -> None:
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _ensure_columns(conn)
 
 
 def row_to_dict(row: sqlite3.Row | None):

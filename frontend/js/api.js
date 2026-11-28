@@ -65,6 +65,21 @@ export const api = {
   async batchEquity(id) {
     return parseJson(await fetch(`/api/backtest/batches/${id}/equity`));
   },
+  async voidBatch(id, reason) {
+    return parseJson(
+      await fetch(`/api/backtest/batches/${id}/void`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ reason: reason || "" }),
+      })
+    );
+  },
+  async voidDetail(id) {
+    return parseJson(await fetch(`/api/backtest/void/${id}`));
+  },
+  async voidCrossVerify(id) {
+    return parseJson(await fetch(`/api/backtest/void/${id}/cross-verify`));
+  },
   async positions() {
     return parseJson(await fetch("/api/sim/positions"));
   },

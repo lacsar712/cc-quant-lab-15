@@ -17,6 +17,7 @@ from services import 会话 as auth_svc
 from services import 品种 as sym_svc
 from services import 策略 as strat_svc
 from services import 回测 as bt_svc
+from services import 作废 as bt_void_svc
 from services import 仿真 as sim_svc
 from services import 风控 as risk_svc
 from services import 盈亏 as pnl_svc
@@ -264,6 +265,70 @@ async def api_batch_equity(bid: int):
         return gate
     with get_db() as conn:
         return jsonify({"points": bt_svc.batch_equity_curve(conn, bid)})
+
+
+@app.post("/api/backtest/batches/<int:bid>/void")
+async def api_void_batch(bid: int):
+    gate = _auth_json()
+    if gate:
+        return gate
+    body = await request.get_json(force=True, silent=True) or {}
+    with get_db() as conn:
+        try:
+            view = bt_void_svc.void_batch(conn, bid, reason=str(body.get("reason", "")))
+        except ValueError as exc:
+            return jsonify({"detail": str(exc)}), 404
+    return jsonify({"ok": True, "batch": view})
+
+
+@app.get("/api/backtest/void/<int:bid>")
+async def api_void_detail(bid: int):
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        batch = conn.execute("SELECT * FROM 回测批次 WHERE id=?", (bid,)).fetchone()
+        if batch is None:
+            return jsonify({"detail": "回测批不存在"}), 404
+        ledger = conn.execute(
+            "SELECT * FROM 作废账册 WHERE 回测批次_id=?", (bid,)
+        ).fetchone()
+        live_count = conn.execute(
+            "SELECT COUNT(*) c FROM 权益点 WHERE 回测批次_id=?", (bid,)
+        ).fetchone()["c"]
+        archived = bt_void_svc.archived_equity_curve(conn, bid)
+        quarantined = bt_void_svc.quarantined_points(conn, bid)
+        true_void = None
+        if ledger:
+            true_void = {
+                "ticket": ledger["作废票号"],
+                "reason": ledger["作废原因"],
+                "true_points": ledger["真值点数"],
+                "quarantined_shadow_points": ledger["隔离虚点数"],
+                "final_equity": ledger["作废真值终值"],
+                "voided_at": ledger["作废时刻"],
+            }
+        return jsonify(
+            {
+                "batch": {k: batch[k] for k in batch.keys()},
+                "live_points": live_count,
+                "true_void": true_void,
+                "archived_curve": archived,
+                "quarantined_points": quarantined,
+            }
+        )
+
+
+@app.get("/api/backtest/void/<int:bid>/cross-verify")
+async def api_void_cross_verify(bid: int):
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        report = val_svc.cross_verify_void(conn, bid)
+    if report is None:
+        return jsonify({"detail": "回测批不存在"}), 404
+    return jsonify(report)
 
 
 @app.get("/api/sim/positions")

@@ -309,3 +309,29 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* quant-15 作废旁路互证：真作废分轨样式，两轨字段不互借 */
+.row-void {
+  opacity: 0.78;
+  background: rgba(166, 61, 61, 0.08);
+}
+.tag-void {
+  color: var(--red);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.void-card {
+  border: 1px solid var(--line, #c8bfb0);
+  border-left: 4px solid var(--red);
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  background: rgba(28, 43, 36, 0.03);
+}
+.verify-green {
+  color: var(--green);
+  font-weight: 700;
+}
+.verify-red {
+  color: var(--red);
+  font-weight: 700;
+}
